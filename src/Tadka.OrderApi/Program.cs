@@ -17,6 +17,7 @@ builder.Logging.AddSimpleConsole(o =>
 {
     o.SingleLine = true;
     o.TimestampFormat = "HH:mm:ss.fff ";
+    o.IncludeScopes = true;
 });
 
 // The pool lives inside this data source. Pool size and pool timeout come from the
