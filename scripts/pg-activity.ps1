@@ -1,3 +1,4 @@
+param([string]$Project = "tadka-lesson18")
 # Pane 3: PostgreSQL sessions for the tadka database, refreshed every second.
 # Shows server-side sessions only. It does NOT show requests waiting inside the
 # application's connection pool. That is what wait_ms in the API log is for.
@@ -9,6 +10,6 @@ FROM pg_stat_activity
 WHERE datname = 'tadka' AND backend_type = 'client backend' AND pid <> pg_backend_pid();
 "@
 while ($true) {
-    docker exec tadka-mc-postgres psql -U tadka -d tadka -t -A -F ' | ' -c $query
+    docker compose -p $Project exec -T postgres psql -U tadka -d tadka -t -A -F ' | ' -c $query
     Start-Sleep -Seconds 1
 }
