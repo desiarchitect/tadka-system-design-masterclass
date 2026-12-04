@@ -10,6 +10,7 @@ builder.Logging.AddSimpleConsole(o =>
 {
     o.SingleLine = true;
     o.TimestampFormat = "HH:mm:ss.fff ";
+    o.IncludeScopes = true;
 });
 
 var orderApiBaseUrl = builder.Configuration["Upstream:OrderApiBaseUrl"]
@@ -127,6 +128,7 @@ app.MapPost("/api/orders/checkout", async (
         if (response.Headers.TryGetValues("Idempotency-Replayed", out var replayValues))
             context.Response.Headers["Idempotency-Replayed"] = string.Join(",", replayValues);
 
+        app.Logger.LogInformation("gw_checkout_completed status={Status}", (int)response.StatusCode);
         var responseBody = await response.Content.ReadAsStringAsync(ct);
         var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
         return Results.Content(responseBody, contentType, statusCode: (int)response.StatusCode);
