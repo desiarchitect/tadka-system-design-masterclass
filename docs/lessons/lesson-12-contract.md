@@ -38,7 +38,7 @@ All commands work in bash and PowerShell.
 1. With `mode: "none"`, `kitchen-feed` performs a `Seq Scan` and filters out thousands of non-matching rows (`rowsRemovedByFilter > 1000`).
 2. With `mode: "composite"`, `kitchen-feed` uses `Index Scan` on `orders_restaurant_status_created_idx` with `rowsRemovedByFilter === 0`.
 3. With `mode: "covering"` (plus `VACUUM ANALYZE` updating the visibility map), `kitchen-feed` uses `Index Only Scan` on `orders_restaurant_status_covering_idx` with `heapFetches === 0` and `rowsRemovedByFilter === 0`.
-4. Under `mode: "covering"`, omitting the leftmost key column (`status-scan` without `restaurant_id`) yields no narrow prefix `Index Cond` seek (`indexCond === null`), and `indexesBytes` strictly exceeds the `none` baseline (storage and write-maintenance cost).
+4. Under `mode: "covering"`, omitting the leftmost key column (`status-scan` without `restaurant_id`) cannot narrow on leading `restaurant_id` (`indexCond` has no `restaurant_id` predicate) and filters rows or reads more buffer blocks than the covering leading-key lookup, and `indexesBytes` strictly exceeds the `none` baseline (storage and write-maintenance cost).
 
 ## Limits and cleanup
 

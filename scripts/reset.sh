@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
+PROJECT="${1:-tadka-lesson37}"
 # Empties order tables between runs. Catalog seed rows remain intact. No container restart needed.
-docker exec tadka-mc-postgres psql -U tadka -d tadka -c "TRUNCATE orders RESTART IDENTITY CASCADE;"
+docker compose -p "$PROJECT" exec -T postgres psql -U tadka -d tadka -c "TRUNCATE orders RESTART IDENTITY CASCADE;"
