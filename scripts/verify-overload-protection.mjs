@@ -95,12 +95,12 @@ try {
   assert.equal(localAllowed, 3, 'local-fallback bucket must allow localCapacity=3 requests');
   assert.equal(localRejected, 2, 'local-fallback bucket must rate limit excess requests');
 
-  // 4. Bulkhead isolation: shared pool starvation vs isolated semaphores
+  // 4. Bulkhead isolation: shared pool (4) starvation vs equal-permit (2+2=4) isolated semaphores
   await postJson('/diagnostics/overload/bulkhead-config', {
     isolationMode: 'shared',
     sharedMaxConcurrency: 4,
     analyticsMaxConcurrency: 2,
-    checkoutMaxConcurrency: 4,
+    checkoutMaxConcurrency: 2,
     resetCounters: true,
   });
 
@@ -108,17 +108,17 @@ try {
     Array.from({ length: 4 }, () => postJson('/overload/bulkhead/work', { lane: 'analytics', workMs: 350 })),
   );
   await sleep(60);
-  const sharedCheckouts = await Promise.all(
-    Array.from({ length: 3 }, () => postJson('/overload/bulkhead/work', { lane: 'checkout', workMs: 20 })),
-  );
-  assert.equal(sharedCheckouts.filter(r => r.status === 200).length, 0, 'shared pool saturated by analytics must starve checkout');
-  assert.ok(sharedCheckouts.every(r => r.status === 503 && r.json.reason === 'shared_pool_exhausted'));
+  const sharedStatus = await getJson('/diagnostics/overload/status');
+  assert.equal(sharedStatus.json.bulkhead.sharedInFlight, 4, 'shared pool must show all 4 permits occupied');
+  const sharedCheckout = await postJson('/overload/bulkhead/work', { lane: 'checkout', workMs: 20 });
+  assert.equal(sharedCheckout.status, 503, 'shared pool saturated by analytics must starve checkout');
+  assert.equal(sharedCheckout.json.reason, 'shared_pool_exhausted');
   await sharedAnalyticsPromise;
 
   await postJson('/diagnostics/overload/bulkhead-config', {
     isolationMode: 'bulkhead',
     analyticsMaxConcurrency: 2,
-    checkoutMaxConcurrency: 4,
+    checkoutMaxConcurrency: 2,
     resetCounters: true,
   });
 
@@ -126,14 +126,14 @@ try {
     Array.from({ length: 4 }, () => postJson('/overload/bulkhead/work', { lane: 'analytics', workMs: 350 })),
   );
   await sleep(60);
-  const isolatedCheckouts = await Promise.all(
-    Array.from({ length: 3 }, () => postJson('/overload/bulkhead/work', { lane: 'checkout', workMs: 20 })),
-  );
+  const isolatedStatus = await getJson('/diagnostics/overload/status');
+  assert.equal(isolatedStatus.json.bulkhead.analyticsInFlight, 2, 'analytics bulkhead must show 2 permits occupied');
+  const isolatedCheckout = await postJson('/overload/bulkhead/work', { lane: 'checkout', workMs: 20 });
   const isolatedAnalytics = await isolatedAnalyticsPromise;
 
   assert.equal(isolatedAnalytics.filter(r => r.status === 200).length, 2, 'analytics bulkhead must admit 2');
   assert.equal(isolatedAnalytics.filter(r => r.status === 503).length, 2, 'analytics bulkhead must reject 2 excess analytics calls');
-  assert.equal(isolatedCheckouts.filter(r => r.status === 200).length, 3, 'checkout bulkhead must admit 3/3 checkouts unaffected');
+  assert.equal(isolatedCheckout.status, 200, 'checkout bulkhead (2+2) must admit checkout unaffected');
 
   // 5. Priority load shedding
   await postJson('/diagnostics/overload/shedding-config', {

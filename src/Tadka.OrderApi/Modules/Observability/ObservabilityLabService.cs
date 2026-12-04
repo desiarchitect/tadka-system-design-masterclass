@@ -132,12 +132,13 @@ public sealed partial class ObservabilityLabService : IDisposable
                 var db = _redis.GetDatabase();
                 var cacheKey = $"tadka:obs:menu:{restaurantId}";
                 cachedMenuValue = await db.StringGetAsync(cacheKey);
+                var cacheHit = cachedMenuValue is not null;
                 if (cachedMenuValue is null)
                 {
                     cachedMenuValue = $"{{\"restaurantId\":{restaurantId},\"item\":\"Paneer Tikka\",\"price\":240.00}}";
                     await db.StringSetAsync(cacheKey, cachedMenuValue, TimeSpan.FromMinutes(5));
                 }
-                redisActivity?.SetTag("cache.hit", "true");
+                redisActivity?.SetTag("cache.hit", cacheHit ? "true" : "false");
             }
 
             // Step 2: PostgreSQL insert_order child span (measures Npgsql pool open + SQL execution)
@@ -168,14 +169,13 @@ public sealed partial class ObservabilityLabService : IDisposable
 
                 try
                 {
-                    if (simulateFail)
-                    {
-                        dbActivity?.SetStatus(ActivityStatusCode.Error, "simulated_downstream_failure");
-                        throw new InvalidOperationException("Simulated PostgreSQL checkout failure.");
-                    }
-
                     await using (conn)
                     {
+                        if (simulateFail)
+                        {
+                            dbActivity?.SetStatus(ActivityStatusCode.Error, "simulated_downstream_failure");
+                            throw new InvalidOperationException("Simulated PostgreSQL checkout failure.");
+                        }
                         if (slowDbMs > 0)
                         {
                             await using var sleepCmd = conn.CreateCommand();
