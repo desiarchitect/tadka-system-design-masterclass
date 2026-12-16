@@ -11,7 +11,13 @@ docker compose -p tadka-lesson31 up -d --wait
 dotnet run -c Release --project src/Tadka.OrderApi --launch-profile demo
 ```
 
-In a second terminal, run the verification suite:
+`verify-http-edge-caching.mjs` also checks the Gateway edge cache on port 5081, so start the Gateway in another terminal:
+
+```text
+dotnet run -c Release --project src/Tadka.GatewayBff --launch-profile demo
+```
+
+In a third terminal, run the verification suite:
 
 ```text
 node scripts/verify-api-contracts.mjs
