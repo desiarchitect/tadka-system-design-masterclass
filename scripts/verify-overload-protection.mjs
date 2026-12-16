@@ -12,6 +12,11 @@ async function postJson(path, body) {
   return { status: res.status, headers: res.headers, json: await res.json() };
 }
 
+async function getJson(path) {
+  const res = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(10000) });
+  return { status: res.status, headers: res.headers, json: await res.json() };
+}
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 try {
