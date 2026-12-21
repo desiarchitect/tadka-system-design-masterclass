@@ -168,7 +168,7 @@ try {
   assert.equal(criticalStillOk.status, 200);
 
   console.log(
-    `Assertions passed: rate limiter race (${naiveAllowed}/10 leaked) vs Lua atomic (5/5), failure policies (fail-closed/open/local-3), bulkhead isolation (0/3 shared vs 3/3 isolated checkout), and priority load shedding.`,
+    `Assertions passed: rate limiter race (${naiveAllowed}/10 admitted, ${naiveAllowed - 5} excess) vs Lua atomic (${luaAllowed} allowed, ${luaRejected.length} rejected), failure policies (fail-closed/open/local-3), bulkhead isolation (shared checkout HTTP ${sharedCheckout.status} vs isolated HTTP ${isolatedCheckout.status}), and priority load shedding.`,
   );
 } finally {
   await postJson('/diagnostics/overload/rate-limit-config', {

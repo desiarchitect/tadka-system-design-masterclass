@@ -168,6 +168,38 @@ try {
   assert.equal(expiredDeadline.status, 504);
   assert.equal(expiredDeadline.json.upstream.errorCode, 'DEADLINE_EXCEEDED');
 
+  // Simultaneous first attempts must converge even when no intent row exists yet.
+  const raceHeaders = { 'X-Tadka-Client': 'mobile-app', 'Idempotency-Key': `${idemKey}-race` };
+  const racePayload = { ...checkoutPayload, customerId: 1094, pauseOutboxRelay: true };
+  const checkout = () => postJson(`${gw}/api/v1/tadka/orders/checkout`, racePayload, raceHeaders);
+  const attempts = await Promise.all(Array.from({ length: 6 }, checkout));
+  assert.deepEqual(attempts.map(r => r.status).sort(), [200, 200, 200, 200, 200, 201]);
+  const saved = attempts.find(r => r.status === 201).json.upstream;
+  for (const r of attempts) assert.equal(r.json.upstream.orderId, saved.orderId);
+  const distinct = await postJson(`${gw}/api/v1/tadka/orders/checkout`, racePayload, {
+    ...raceHeaders, 'Idempotency-Key': 'v1-lab-' + raceHeaders['Idempotency-Key'],
+  });
+  assert.equal(distinct.status, 201);
+  assert.notEqual(distinct.json.upstream.orderId, saved.orderId);
+
+  async function setPrice(price) {
+    const response = await fetch(`${base}/catalog/restaurants/7/items/101?invalidation=delete`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ price }),
+    });
+    assert.equal(response.status, 200);
+  }
+  try {
+    await setPrice(290);
+    const afterEdit = await checkout();
+    assert.equal(afterEdit.status, 200);
+    assert.equal(afterEdit.json.upstream.orderId, saved.orderId);
+    assert.equal(afterEdit.json.upstream.amountPaise, saved.amountPaise);
+    assert.equal(afterEdit.json.upstream.ledgerEntriesCount, 4);
+  } finally {
+    await setPrice(240);
+  }
+
   // 6. Clean reset check leaves seed baseline intact and deletes v1 rows
   const finalReset = await postJson(`${base}/diagnostics/v1/reset`, {});
   assert.equal(finalReset.status, 200);

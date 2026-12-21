@@ -331,40 +331,11 @@ public sealed class TadkaV1ProductionService(
         }
 
         var menu = cacheResult.Menu ?? await catalogModule.GetMenuAsync(restaurantId, ct);
-        if (menu is null)
-        {
-            sw.Stop();
-            RecordTelemetry(traceId, spanId, null, 404, "4xx", true, sw.Elapsed.TotalMilliseconds,
-                $"Restaurant {restaurantId} not found during V1 checkout.");
-            return new V1CheckoutResponse(
-                404, "NOT_FOUND", "NONE", idempotencyKey, null, null, null, null, traceId, outgoingTraceparent,
-                instanceLifecycle.InstanceId, restaurantId, menuItemId, null, quantity, 0,
-                cacheResult.CacheStatus, cacheResult.CacheKey, shedDecision.Reason, 0, 0, false, 0, null,
-                Math.Round(sw.Elapsed.TotalMilliseconds, 3), "RESTAURANT_NOT_FOUND", $"Restaurant {restaurantId} does not exist.");
-        }
-
-        var item = menu.Items.FirstOrDefault(i => i.Id == menuItemId);
-        if (item is null || !item.IsAvailable)
-        {
-            sw.Stop();
-            var code = item is null ? 404 : 409;
-            var err = item is null ? "ITEM_NOT_FOUND" : "ITEM_UNAVAILABLE";
-            RecordTelemetry(traceId, spanId, null, code, "4xx", true, sw.Elapsed.TotalMilliseconds,
-                $"Menu item {menuItemId} check failed ({err}) for restaurant {restaurantId}.");
-            return new V1CheckoutResponse(
-                code, err, "NONE", idempotencyKey, null, null, null, null, traceId, outgoingTraceparent,
-                instanceLifecycle.InstanceId, restaurantId, menuItemId, item?.Name, quantity, 0,
-                cacheResult.CacheStatus, cacheResult.CacheKey, shedDecision.Reason, 0, 0, false, 0, null,
-                Math.Round(sw.Elapsed.TotalMilliseconds, 3), err, $"Menu item {menuItemId} is unavailable or missing.");
-        }
-
-        var unitPricePaise = (long)Math.Round(item.Price * 100m, MidpointRounding.AwayFromZero);
-        var amountPaise = unitPricePaise * quantity;
-        var totalRupees = Math.Round(amountPaise / 100m, 2, MidpointRounding.AwayFromZero);
-        var payloadHash = ComputeHash($"{customerId}|{restaurantId}|{menuItemId}|{quantity}|{amountPaise}|{payerVpa}");
-        var scopedIdemKey = idempotencyKey.StartsWith("v1-lab-", StringComparison.Ordinal)
-            ? idempotencyKey
-            : $"v1-lab-{idempotencyKey}";
+        var item = menu?.Items.FirstOrDefault(i => i.Id == menuItemId);
+        long amountPaise = 0;
+        string? savedName = null;
+        // Keep the reset prefix separate from arbitrary client keys and fit VARCHAR(128).
+        var scopedIdemKey = $"v1-lab-{ComputeHash(idempotencyKey)}";
 
         long orderId = 0;
         string intentRef = string.Empty;
@@ -383,10 +354,20 @@ public sealed class TadkaV1ProductionService(
 
             await using var tx = await conn.BeginTransactionAsync(ct);
 
-            // Lock/check idempotency record before inserting an order to prevent orphan order rows on replay/conflict
+            // A missing row cannot be locked with FOR UPDATE. Serialize first attempts
+            // for the same customer and key before taking a fresh statement snapshot.
+            await using (var claim = new NpgsqlCommand(
+                "SELECT pg_advisory_xact_lock(hashtextextended(@key, @customer));", conn, tx))
+            {
+                claim.Parameters.AddWithValue("key", scopedIdemKey);
+                claim.Parameters.AddWithValue("customer", (long)customerId);
+                await claim.ExecuteNonQueryAsync(ct);
+            }
             await using (var probeCmd = new NpgsqlCommand(
                 """
-                SELECT intent_ref, order_id, payload_hash, COALESCE(psp_rrn, '')
+                SELECT intent_ref, order_id, payload_hash, COALESCE(psp_rrn, ''), amount_paise,
+                       (SELECT item_name_snapshot FROM order_items
+                         WHERE order_items.order_id = payment_intents.order_id LIMIT 1)
                   FROM payment_intents
                  WHERE customer_id = @customerId AND idempotency_key = @idemKey
                  FOR UPDATE;
@@ -403,6 +384,9 @@ public sealed class TadkaV1ProductionService(
                     orderId = reader.GetInt64(1);
                     var existingHash = reader.GetString(2);
                     pspRrn = reader.GetString(3);
+                    amountPaise = reader.GetInt64(4);
+                    savedName = reader.GetString(5);
+                    var payloadHash = ComputeHash($"{customerId}|{restaurantId}|{menuItemId}|{quantity}|{amountPaise}|{payerVpa}");
                     eventId = $"evt-v1-order-paid-{orderId}";
                     await reader.CloseAsync();
 
@@ -417,7 +401,7 @@ public sealed class TadkaV1ProductionService(
 
                         return new V1CheckoutResponse(
                             409, "CONFLICT", "MISMATCH", idempotencyKey, orderId, intentRef, pspRrn, eventId,
-                            traceId, outgoingTraceparent, instanceLifecycle.InstanceId, restaurantId, menuItemId, item.Name,
+                            traceId, outgoingTraceparent, instanceLifecycle.InstanceId, restaurantId, menuItemId, savedName,
                             quantity, amountPaise, cacheResult.CacheStatus, cacheResult.CacheKey, shedDecision.Reason,
                             0, 0, false, 0, null, Math.Round(sw.Elapsed.TotalMilliseconds, 3),
                             "IDEMPOTENCY_PAYLOAD_MISMATCH", "Idempotency-Key was already used with different checkout parameters.");
@@ -429,6 +413,37 @@ public sealed class TadkaV1ProductionService(
 
             if (!isReplay)
             {
+                if (menu is null)
+                {
+                    sw.Stop();
+                    RecordTelemetry(traceId, spanId, null, 404, "4xx", true, sw.Elapsed.TotalMilliseconds,
+                        $"Restaurant {restaurantId} not found during V1 checkout.");
+                    return new V1CheckoutResponse(
+                        404, "NOT_FOUND", "NONE", idempotencyKey, null, null, null, null, traceId, outgoingTraceparent,
+                        instanceLifecycle.InstanceId, restaurantId, menuItemId, null, quantity, 0,
+                        cacheResult.CacheStatus, cacheResult.CacheKey, shedDecision.Reason, 0, 0, false, 0, null,
+                        Math.Round(sw.Elapsed.TotalMilliseconds, 3), "RESTAURANT_NOT_FOUND", $"Restaurant {restaurantId} does not exist.");
+                }
+
+                if (item is null || !item.IsAvailable)
+                {
+                    sw.Stop();
+                    var code = item is null ? 404 : 409;
+                    var err = item is null ? "ITEM_NOT_FOUND" : "ITEM_UNAVAILABLE";
+                    RecordTelemetry(traceId, spanId, null, code, "4xx", true, sw.Elapsed.TotalMilliseconds,
+                        $"Menu item {menuItemId} check failed ({err}) for restaurant {restaurantId}.");
+                    return new V1CheckoutResponse(
+                        code, err, "NONE", idempotencyKey, null, null, null, null, traceId, outgoingTraceparent,
+                        instanceLifecycle.InstanceId, restaurantId, menuItemId, item?.Name, quantity, 0,
+                        cacheResult.CacheStatus, cacheResult.CacheKey, shedDecision.Reason, 0, 0, false, 0, null,
+                        Math.Round(sw.Elapsed.TotalMilliseconds, 3), err, $"Menu item {menuItemId} is unavailable or missing.");
+                }
+
+                var unitPricePaise = (long)Math.Round(item.Price * 100m, MidpointRounding.AwayFromZero);
+                amountPaise = unitPricePaise * quantity;
+                var totalRupees = Math.Round(amountPaise / 100m, 2, MidpointRounding.AwayFromZero);
+                var payloadHash = ComputeHash($"{customerId}|{restaurantId}|{menuItemId}|{quantity}|{amountPaise}|{payerVpa}");
+                savedName = item.Name;
                 await using (var insertOrderCmd = new NpgsqlCommand(
                     """
                     INSERT INTO orders (customer_id, restaurant_id, total_amount, idempotency_key, status, status_version)
@@ -602,8 +617,8 @@ public sealed class TadkaV1ProductionService(
             Traceparent: outgoingTraceparent,
             InstanceId: instanceLifecycle.InstanceId,
             RestaurantId: restaurantId,
-            MenuItemId: item.Id,
-            ItemName: item.Name,
+            MenuItemId: menuItemId,
+            ItemName: savedName,
             Quantity: quantity,
             AmountPaise: amountPaise,
             CacheStatus: cacheResult.CacheStatus,
