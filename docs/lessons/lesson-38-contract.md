@@ -57,7 +57,7 @@ All commands work in bash and PowerShell.
 
 1. **Rate limiter TOCTOU negative control vs atomic Lua:** 10 concurrent checks on `capacity=5` in `naive-non-atomic` mode admit `> 5` requests, whereas `atomic-lua` using Redis `TIME` admits exact `5` (`200 OK`) and rejects exact `5` (`429 Too Many Requests` with `Retry-After`).
 2. **Failure policy matrix (`simulateRedisDown=true`):** `fail-closed` returns `503` (`rejected_fail_closed`), `fail-open` returns `200` (`allowed_fail_open`), and `local-fallback` admits up to `localCapacity=3` then returns `429` (`rejected_local_fallback`).
-3. **Bulkhead isolation:** in `shared` mode (4 slots), 4 concurrent slow `analytics` calls starve 3 concurrent `checkout` calls (`0/3` succeed, `503 shared_pool_exhausted`); in `bulkhead` mode (`analyticsMaxConcurrency=2`, `checkoutMaxConcurrency=4`), 4 slow `analytics` calls reject 2 excess analytics calls while **3/3 `checkout` calls succeed**.
+3. **Bulkhead isolation.** Four slow analytics calls occupy all four shared slots. One checkout gets `503 shared_pool_exhausted`. With two slots per lane, two analytics calls succeed and two are rejected. The same checkout gets `200`. Check occupancy while the analytics calls are still running.
 4. **Priority load shedding:** at `simulatedLoadPercent=88` (`shedLowThresholdPercent=80`, `shedNormalThresholdPercent=95`), `low-recommendations` is shed (`503`, `X-Load-Shed: true`), while `normal-browse` and `critical-checkout` succeed; at `97`, `normal-browse` sheds (`503`) while `critical-checkout` stays `200 OK`.
 
 ## Limits and cleanup
