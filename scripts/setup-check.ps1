@@ -60,11 +60,19 @@ $ports = [ordered]@{
     6379 = 'Redis (Lessons 23 and later)'
     9092 = 'Kafka (Lessons 31 to 36 and 45)'
 }
+# Docker publishes ports on 0.0.0.0. Windows still lets another program bind 127.0.0.1 on the
+# same port, so a bind test alone reports a busy port as free. Read the listener list first.
+$localAddresses = '0.0.0.0', '127.0.0.1', '::', '::1'
+$busyPorts = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+    Where-Object { $localAddresses -contains $_.Address.ToString() } |
+    ForEach-Object { $_.Port })
+
 foreach ($entry in $ports.GetEnumerator()) {
     $port = $entry.Key
     $label = $entry.Value
     $listener = $null
     try {
+        if ($busyPorts -contains $port) { throw "port $port already has a listener" }
         $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
         $listener.Start()
         Write-Ok "port $port free ($label)"
