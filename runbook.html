@@ -1,12 +1,442 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tadka · Lesson 05 · Does each request need a new connection?</title>
-<style>
-body{margin:auto;padding:2rem 5%;max-width:48rem;background:#f6f6f0;color:#172e36;font:17px/1.6 system-ui;overflow-wrap:anywhere}header{border-top:5px solid #087569;padding-top:1rem}small,a{color:#075f58;font-weight:700}h1,h2{line-height:1.2}h1{font-size:clamp(2rem,5vw,3rem);margin:.6rem 0}header p{font-size:1.2rem}section{background:white;border:1px solid #d9e2dd;border-radius:12px;margin:1rem 0;padding:1.2rem}h2{font-size:1.25rem;margin:0 0 .8rem}pre{background:#132d37;color:#e7fff8;padding:1rem;white-space:pre-wrap;border-radius:8px;font-size:.92rem;user-select:all}button{background:#08695e;color:white;padding:.45rem .8rem;border:0;border-radius:5px;cursor:pointer}section:nth-of-type(2){border-left:5px solid #c65a21}section:nth-of-type(4){border-left:5px solid #087569}p:last-child{margin-bottom:0}@media print{button{display:none}pre{color:black;background:white}section,pre{break-inside:avoid}}
-</style></head><body><main>
-<header><small>DESI ARCHITECT / TADKA &nbsp; · &nbsp; LESSON 05</small><h1>Does each request need a new connection?</h1><p>If five requests go to one server, how many connections will it see?</p></header>
-<section><h2>01 &nbsp; Inspect</h2><p>Run each step once from the repository root. Choose Windows PowerShell or Linux / macOS Bash. Commands marked “Both shells” work in either. Start with the .NET 10 SDK. No Docker setup is needed. Check that the branch is <strong>lesson-05-networking</strong>.</p><p><strong>Both shells</strong></p><pre><code>git branch --show-current</code></pre></section>
-<section><h2>02 &nbsp; Break</h2><p>The h1-close case closes the connection after each response. Each following request has to open another one even though the destination stays the same.</p><p>This starts a temporary HTTPS server on your computer, runs three cases and shuts it down. Read the CSV before closing the terminal.</p><p><strong>Both shells</strong></p><pre><code>dotnet run -c Release --project src/Tadka.NetworkingLab</code></pre></section>
-<section><h2>03 &nbsp; Diagnose</h2><p>Group CSV rows by case and count distinct server connection IDs. Expect five for h1-close and one each for h1-reuse and h2-reuse. Check the negotiated protocol for h2-reuse.</p></section>
-<section><h2>04 &nbsp; Evolve</h2><p>Sharing the client handler lets requests reuse an open connection. HTTP/1.1 can do this too. These sequential requests cannot demonstrate simultaneous HTTP/2 streams. total_ms includes client and server work, so it cannot tell you the TLS cost alone.</p><p><strong>In your notes</strong>, record the before and after evidence and explain the difference. Treat the numbers above as lab settings or expected checks. Report your own observations.</p></section>
-<section><h2>05 &nbsp; Finish the lab</h2><p>The probe stops automatically. If a check failed, compare the protocol and distinct IDs for that case before comparing times.</p><p><a href="docs/lessons/lesson-05-contract.md">Read the full lesson contract</a></p></section>
-</main><script>for(const block of document.querySelectorAll("pre")){const button=document.createElement("button");button.textContent="Copy";button.onclick=async()=>{try{await navigator.clipboard.writeText(block.textContent);button.textContent="Copied"}catch{const range=document.createRange();range.selectNodeContents(block);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);button.textContent="Selected · Ctrl+C"}};block.before(button)}</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tadka · Lesson 05 · Does each request need a new connection?</title>
+  <style>
+    :root {
+      --bg: #f6f6f0;
+      --surface: #ffffff;
+      --ink: #172e36;
+      --muted: #465d65;
+      --teal: #087569;
+      --teal-dark: #065b52;
+      --amber: #c65a21;
+      --border: #d9e2dd;
+      --callout-bg: #eef6f4;
+      --warn-bg: #fdf4ee;
+      --code-bg: #132d37;
+      --code-ink: #e7fff8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: auto;
+      padding: 2rem 5% 3rem;
+      max-width: 54rem;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16.5px/1.65 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow-wrap: anywhere;
+    }
+    header {
+      border-top: 5px solid var(--teal);
+      padding-top: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    small, a { color: var(--teal-dark); font-weight: 700; }
+    h1, h2, h3 { line-height: 1.25; }
+    h1 { font-size: clamp(1.9rem, 4.5vw, 2.7rem); margin: .5rem 0; }
+    header p { font-size: 1.12rem; color: var(--muted); margin: .4rem 0 0; }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin: 1.25rem 0;
+      padding: 1.4rem 1.5rem;
+    }
+    section.break { border-left: 5px solid var(--amber); }
+    section.evolve { border-left: 5px solid var(--teal); }
+    h2 { font-size: 1.3rem; margin: 0 0 .85rem; }
+    h3 { font-size: 1.04rem; margin: 1.35rem 0 .45rem; color: var(--teal-dark); }
+    p { margin: .55rem 0; }
+    ul, ol { margin: .45rem 0 .75rem; padding-left: 1.35rem; }
+    li { margin: .3rem 0; }
+    code {
+      background: #e9f0ee;
+      color: #102a33;
+      padding: .1rem .35rem;
+      border-radius: 4px;
+      font-size: .9em;
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-ink);
+      padding: .95rem 1rem;
+      white-space: pre-wrap;
+      border-radius: 8px;
+      font-size: .9rem;
+      line-height: 1.5;
+      margin: .35rem 0 .85rem;
+      user-select: all;
+    }
+    pre code { background: transparent; color: inherit; padding: 0; font-size: inherit; }
+    .cmd-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem;
+      margin-top: .75rem;
+    }
+    .shell-label {
+      font-size: .85rem;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: .01em;
+    }
+    button.copy-btn {
+      background: var(--teal);
+      color: #ffffff;
+      padding: .32rem .72rem;
+      border: 0;
+      border-radius: 5px;
+      font-size: .82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.copy-btn:hover { background: var(--teal-dark); }
+    .callout {
+      background: var(--callout-bg);
+      border-left: 4px solid var(--teal);
+      padding: .75rem 1rem;
+      border-radius: 6px;
+      margin: .75rem 0;
+    }
+    .callout.warn {
+      background: var(--warn-bg);
+      border-left-color: var(--amber);
+    }
+    .tab-badge {
+      display: inline-block;
+      background: #132d37;
+      color: #e7fff8;
+      font-size: .78rem;
+      font-weight: 700;
+      padding: .15rem .55rem;
+      border-radius: 999px;
+      margin-right: .35rem;
+      vertical-align: middle;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: .75rem 0;
+      font-size: .94rem;
+    }
+    th, td {
+      text-align: left;
+      padding: .55rem .65rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: #f1f6f4; font-weight: 700; }
+    .pane-map {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: .88rem;
+      background: #f1f6f4;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: .85rem 1rem;
+      white-space: pre;
+      overflow-x: auto;
+      line-height: 1.45;
+    }
+    p:last-child, ul:last-child, .callout:last-child { margin-bottom: 0; }
+    @media print {
+      button.copy-btn { display: none; }
+      pre { color: #000000; background: #ffffff; border: 1px solid #999999; }
+      section, pre, .callout { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <small>DESI ARCHITECT / TADKA &nbsp; · &nbsp; LESSON 05 RUNBOOK</small>
+    <h1>Does each request need a new connection?</h1>
+    <p>If five sequential requests go to the same HTTPS server, how many connections does the server actually see, and what does each timing number really measure?</p>
+  </header>
+
+  <section>
+    <h2>Before You Start: Goal &amp; Terminal Layout</h2>
+    <p><strong>What this lab proves:</strong></p>
+    <ol>
+      <li>Sharing a single HTTP client handler reuses one open server connection across sequential requests on both <strong>HTTP/1.1</strong> and <strong>HTTP/2</strong>, whereas closing connections forces a brand-new connection on every call.</li>
+      <li>A single end-to-end request timer (<code>total_ms</code>) cannot isolate TLS handshake time, and <code>curl</code> timing milestones are <strong>cumulative from time zero</strong> rather than independent durations to be added together.</li>
+    </ol>
+    <p><strong>Prerequisites:</strong> .NET 10 SDK and <code>curl</code> (<code>curl.exe</code> is built into Windows 10/11; <code>curl</code> is pre-installed on macOS and most Linux distributions). <strong>No Docker, no PostgreSQL, and no <code>k6</code> are required</strong> for this lab. Port <code>5443</code> must be free for Step 3.</p>
+
+    <div class="callout warn">
+      <strong>Important rule for every new tab:</strong> Whenever these instructions say <strong>"Open a new tab"</strong>, your terminal may open in your home folder (for example <code>C:\Users\yourname</code>). Always <code>cd</code> back into the <code>tadka-system-design-masterclass</code> repository root folder first before running any command in that tab.
+    </div>
+
+    <p>You will use <strong>two terminal tabs (or split panes)</strong> side by side, both inside the <code>tadka-system-design-masterclass</code> repository root folder:</p>
+    <div class="pane-map">┌───────────────────────────────────┬───────────────────────────────────┐
+│ Tab 1: Server (Setup, Probe &amp;     │ Tab 2: Client (curl Timings)      │
+│ Serve Mode)                       │                                   │
+│ Branch check, automatic 3-case    │ Single HTTPS timing probe against │
+│ probe CSV, and --serve on :5443   │ https://127.0.0.1:5443/probe      │
+└───────────────────────────────────┴───────────────────────────────────┘</div>
+  </section>
+
+  <section>
+    <h2>01 &nbsp; Inspect: Check the Branch and Understand the Probe</h2>
+    <p>This branch inherits the Lesson 01 Order API unchanged, and adds a small, dependency-free project at <code>src/Tadka.NetworkingLab</code>. Why a separate probe? If we called the Order API directly, SQL execution and database connection-pool waits would mix into our networking observations. This probe isolates client-to-server HTTP and TLS behaviour cleanly.</p>
+
+    <h3>Step 1.1 &nbsp; <span class="tab-badge">Tab 1: Server</span> Check your shell, branch, runbook, and .NET SDK</h3>
+    <p>Open your first terminal in the <code>tadka-system-design-masterclass</code> repository root folder. Switch to <code>lesson-05-networking</code>, confirm the branch name, confirm <code>runbook.html</code> is present, and confirm the .NET 10 SDK is installed.</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>$PSVersionTable.PSVersion
+git switch lesson-05-networking
+git branch --show-current
+Get-Item .\runbook.html | Select-Object Name
+dotnet --version</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>git switch lesson-05-networking
+git branch --show-current
+ls -1 runbook.html
+dotnet --version</code></pre>
+
+    <div class="callout">
+      <strong>What to verify before continuing:</strong>
+      <ul>
+        <li><strong>Branch:</strong> prints <code>lesson-05-networking</code>.</li>
+        <li><strong>Runbook file:</strong> confirms <code>runbook.html</code> exists in the current directory (proves you are in the repository root).</li>
+        <li><strong>.NET SDK:</strong> prints a <code>10.x.x</code> version (for example <code>10.0.100</code>).</li>
+      </ul>
+      <p><strong>Why does a local laptop lab use HTTPS?</strong> Client and server negotiate whether to speak HTTP/1.1 or HTTP/2 during the TLS handshake using <strong>ALPN</strong> (Application-Layer Protocol Negotiation). When the probe starts, it generates a disposable 1-day self-signed certificate in memory and binds only to IPv4 loopback (<code>127.0.0.1</code>). The automatic client pins only that run's exact certificate hash, so your operating system's global trust store is never modified.</p>
+    </div>
+  </section>
+
+  <section class="break">
+    <h2>02 &nbsp; Break &amp; Verify: Run the Automatic Connection-Reuse Probe</h2>
+    <p>The automatic runner starts a temporary HTTPS server on a free loopback port, runs <strong>three cases</strong> (5 sequential <code>GET /probe</code> requests each), checks strict assertions on both protocol and connection count, and shuts the server down automatically when finished:</p>
+
+    <table>
+      <thead>
+        <tr><th>Case</th><th>What the client does</th><th>Why we test it</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>h1-close</code></td>
+          <td>5 sequential HTTP/1.1 requests with header <code>Connection: close</code></td>
+          <td>Reproduces the broken / naive behaviour where every request forces the connection closed and pays full setup again.</td>
+        </tr>
+        <tr>
+          <td><code>h1-reuse</code></td>
+          <td>5 sequential HTTP/1.1 requests on one shared <code>SocketsHttpHandler</code></td>
+          <td>Shows HTTP/1.1 persistent connection reuse with zero protocol upgrade.</td>
+        </tr>
+        <tr>
+          <td><code>h2-reuse</code></td>
+          <td>5 sequential requests requiring <strong>exact</strong> HTTP/2 (<code>HttpVersionPolicy.RequestVersionExact</code>)</td>
+          <td>Proves HTTP/2 was genuinely negotiated (no silent fallback to HTTP/1.1) and reused on one connection.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p><strong>Predict before running:</strong> Do not guess milliseconds. Write down how many <strong>distinct server connection IDs</strong> you expect to see for <code>h1-close</code>, <code>h1-reuse</code>, and <code>h2-reuse</code>.</p>
+
+    <h3>Step 2.1 &nbsp; <span class="tab-badge">Tab 1: Server</span> Run the automatic 3-case probe</h3>
+    <p>In <strong>Tab 1 (Server)</strong> at the repository root, build and run <code>src/Tadka.NetworkingLab</code> in Release mode (<code>-c Release</code> reduces debug overhead and keeps timings realistic).</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>dotnet run -c Release --project src/Tadka.NetworkingLab</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>dotnet run -c Release --project src/Tadka.NetworkingLab</code></pre>
+
+    <div class="callout">
+      <strong>How to read the CSV output line by line:</strong>
+      <p>The first line shows the temporary loopback URL (for example <code>Loopback-only probe: https://127.0.0.1:&lt;port&gt;/probe</code>). Next comes a 5-column CSV table:</p>
+      <table>
+        <thead>
+          <tr><th>Column</th><th>What it means</th><th>Expected / healthy pattern</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>case</code></td>
+            <td>Which of the 3 experiments ran (<code>h1-close</code>, <code>h1-reuse</code>, <code>h2-reuse</code>).</td>
+            <td>5 consecutive rows for each of the 3 cases (15 rows total).</td>
+          </tr>
+          <tr>
+            <td><code>request</code></td>
+            <td>Sequential request number inside that case (<code>1</code> to <code>5</code>).</td>
+            <td>Sent one after another (not overlapping in parallel).</td>
+          </tr>
+          <tr>
+            <td><code>negotiated_protocol</code></td>
+            <td>The actual HTTP protocol reported by the Kestrel server (<code>Request.Protocol</code>).</td>
+            <td><code>HTTP/1.1</code> for <code>h1-close</code> and <code>h1-reuse</code>; <strong>must be <code>HTTP/2</code></strong> for every <code>h2-reuse</code> row.</td>
+          </tr>
+          <tr>
+            <td><code>connection_id</code></td>
+            <td>Unique server-side identifier for the underlying transport connection (<code>HttpContext.Connection.Id</code>).</td>
+            <td><strong><code>h1-close</code>: 5 different IDs</strong> (every request opened a new connection).<br><strong><code>h1-reuse</code>: 1 single ID</strong> repeated 5 times.<br><strong><code>h2-reuse</code>: 1 single ID</strong> repeated 5 times.</td>
+          </tr>
+          <tr>
+            <td><code>total_ms</code></td>
+            <td>Client-side stopwatch from right before <code>SendAsync</code> until the JSON response body is fully deserialized (in milliseconds).</td>
+            <td>Read your own real numbers. Request 1 of <code>h1-close</code> is typically much larger (often 150 to 350 ms) due to .NET JIT / cold-path warmup plus connection setup.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p><strong>Final line check:</strong> A healthy run ends with <code>Assertions passed: exact HTTP versions and distinct/reused server connection IDs.</code> If any protocol or connection-count assertion fails, the process exits with a non-zero error and names the exact mismatch. Stop and inspect why before continuing.</p>
+    </div>
+
+    <div class="callout warn">
+      <strong>Two measurement traps to avoid right here:</strong>
+      <ul>
+        <li><strong><code>total_ms</code> is NOT a TLS timer:</strong> It bundles client work, .NET first-request warmup, connection setup (or TLS session resumption), server handling, and JSON reading into one number. Never call Request 1's <code>total_ms</code> (or Request 1 minus Request 2) your "TLS handshake time".</li>
+        <li><strong>One connection ID on <code>h2-reuse</code> proves reuse, NOT multiplexing:</strong> Because the loop sent 5 requests <em>one after another</em> (sequentially), seeing 1 connection ID only proves the connection was reused. Proving HTTP/2 multiplexing requires observing overlapping concurrent streams.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>03 &nbsp; Diagnose: Break One HTTPS Request into Cumulative <code>curl</code> Milestones</h2>
+    <p>To inspect TCP connect and TLS handshake milestones separately from total request time, we use <code>curl</code>. Because the automatic runner stopped its temporary server when it exited, we now start the probe in <code>--serve</code> mode on fixed port <code>5443</code>, then call it from a second tab.</p>
+
+    <h3>Step 3.1 &nbsp; <span class="tab-badge">Tab 1: Server</span> Start serve mode on port 5443 (leave running)</h3>
+    <p>Stay in <strong>Tab 1 (Server)</strong> at the repository root. The double dash (<code>--</code>) tells <code>dotnet run</code> to forward <code>--serve</code> as an argument to the probe app. Wait until it prints <code>Loopback-only probe: https://127.0.0.1:5443/probe</code>, and leave this tab running.</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>dotnet run -c Release --project src/Tadka.NetworkingLab -- --serve</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>dotnet run -c Release --project src/Tadka.NetworkingLab -- --serve</code></pre>
+
+    <h3>Step 3.2 &nbsp; <span class="tab-badge">Tab 2: Client</span> Send one HTTPS timing probe with <code>curl</code></h3>
+    <p>Open a <strong>second terminal tab</strong> and <strong>switch into the <code>tadka-system-design-masterclass</code> folder</strong> (<code>cd path/to/tadka-system-design-masterclass</code>). Then run the <code>curl</code> command below to capture five cumulative timing milestones for a single fresh HTTPS request.</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>curl.exe --http1.1 --insecure --silent --output NUL --write-out "dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} first_byte=%{time_starttransfer} total=%{time_total}\n" https://127.0.0.1:5443/probe</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>curl --http1.1 --insecure --silent --output /dev/null --write-out "dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} first_byte=%{time_starttransfer} total=%{time_total}\n" https://127.0.0.1:5443/probe</code></pre>
+
+    <div class="callout">
+      <strong>What every flag in this <code>curl</code> command does:</strong>
+      <ul>
+        <li><strong><code>curl.exe</code> (Windows):</strong> Calls the real <code>curl</code> binary instead of PowerShell's legacy <code>curl</code> alias.</li>
+        <li><strong><code>--http1.1</code>:</strong> Explicitly requests HTTP/1.1 for this timing probe.</li>
+        <li><strong><code>--insecure</code>:</strong> Skips certificate trust verification <strong>only</strong> for this disposable local self-signed certificate. <strong>Never copy <code>--insecure</code> into production scripts or apps.</strong></li>
+        <li><strong><code>--silent --output NUL</code> (or <code>/dev/null</code>):</strong> Hides the progress meter and discards the JSON body so only our single timing line appears cleanly.</li>
+        <li><strong><code>--write-out "..."</code>:</strong> Prints <code>curl</code>'s five built-in timing milestones in <strong>seconds</strong> (for example <code>0.015</code> means 15 ms).</li>
+        <li><strong><code>https://127.0.0.1:5443/probe</code>:</strong> Uses IPv4 loopback <code>127.0.0.1</code> instead of <code>localhost</code>. Why? The probe listens on IPv4 only; writing <code>localhost</code> can cause the OS to try IPv6 (<code>::1</code>) first, fail, and add ~200 ms of fake connect delay.</li>
+      </ul>
+    </div>
+
+    <div class="callout warn">
+      <strong>How to read the five timing fields (DO NOT add them together!):</strong>
+      <p>Every number printed by <code>curl</code> is a <strong>cumulative timestamp measured from transfer start (0.000 s)</strong>, not an independent duration:</p>
+      <div class="pane-map">0 ---- dns ---- connect ----------- tls ---------------- first_byte -- total
+                  |----- ~TLS ------|
+                                    |-- request + server + reply --|</div>
+      <table>
+        <thead>
+          <tr><th>Field</th><th>curl variable</th><th>Cumulative milestone (seconds from start)</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>dns</code></td>
+            <td><code>time_namelookup</code></td>
+            <td>Time until name resolution finished (near <code>0</code> here because we passed an IP address directly).</td>
+          </tr>
+          <tr>
+            <td><code>connect</code></td>
+            <td><code>time_connect</code></td>
+            <td>Time until the TCP three-way handshake completed.</td>
+          </tr>
+          <tr>
+            <td><code>tls</code></td>
+            <td><code>time_appconnect</code></td>
+            <td>Time until the TLS handshake completed and the secure channel was ready.</td>
+          </tr>
+          <tr>
+            <td><code>first_byte</code></td>
+            <td><code>time_starttransfer</code></td>
+            <td>Time until the client received the very first byte of the HTTP response.</td>
+          </tr>
+          <tr>
+            <td><code>total</code></td>
+            <td><code>time_total</code></td>
+            <td>Time until the entire request and response transfer finished.</td>
+          </tr>
+        </tbody>
+      </table>
+      <ul>
+        <li><strong>Approximate TLS interval (fresh direct HTTPS connection only):</strong> <code>tls - connect</code> (<code>time_appconnect - time_connect</code>). Do not generalise this formula to reused connections.</li>
+        <li><strong>Request send + server work + reply transit:</strong> <code>first_byte - tls</code> (<code>time_starttransfer - time_appconnect</code>). This is <strong>NOT</strong> isolated server time or database time.</li>
+        <li><strong>Cold first call vs second call:</strong> The very first <code>curl</code> after starting <code>--serve</code> warms up Kestrel's request pipeline and may show a higher <code>first_byte</code> (for example ~180 to 250 ms). Run Step 3.2 one more time to see a steady-state fresh connection on loopback (each <code>curl</code> command is still a brand-new TCP + TLS connection).</li>
+        <li><strong>Loopback vs real WAN:</strong> Both client and server sit on your laptop, so packets never leave loopback and numbers look tiny. Over a 4G phone talking to a server across the country, saving even one round trip makes a visible difference.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="evolve">
+    <h2>04 &nbsp; Evolve: Inspect the Reuse Code &amp; Debug Checklist</h2>
+    <p>Open <code>src/Tadka.NetworkingLab/Program.cs</code> to see how little code was needed to switch from 5 connections to 1:</p>
+    <ul>
+      <li><strong>Line 57 (<code>SocketsHttpHandler</code>):</strong> Manages the client's HTTP connection pool (similar to Java's pooled HTTP clients or Node's HTTP agents). Creating and disposing a new handler per request destroys reuse.</li>
+      <li><strong>Line 60 (<code>PooledConnectionLifetime = TimeSpan.FromMinutes(2)</code>):</strong> Limits how long an open connection stays in the pool so DNS updates and backend server replacements eventually take effect. Do not copy 2 minutes blindly; tune it to your deployment's DNS TTL and idle timeouts.</li>
+      <li><strong>Line 75 (<code>HttpVersionPolicy.RequestVersionExact</code>):</strong> Prevents a silent downgrade from HTTP/2 to HTTP/1.1 during verification.</li>
+      <li><strong>Line 77 (<code>request.Headers.ConnectionClose = close</code>):</strong> The only toggle separating <code>h1-close</code> (5 connections) from <code>h1-reuse</code> (1 connection).</li>
+    </ul>
+
+    <div class="callout">
+      <strong>If connection IDs keep changing when you expected reuse, check these four things in order:</strong>
+      <ol>
+        <li>Did the client read the full response body and properly dispose the response so the connection could return to the pool?</li>
+        <li>Is a fresh handler / HTTP client being created per request instead of shared?</li>
+        <li>Is the server or a proxy sending <code>Connection: close</code> or closing idle connections aggressively?</li>
+        <li>If an HTTP/2 assertion failed, inspect TLS ALPN negotiation and server/client protocol configuration instead of guessing from latency.</li>
+      </ol>
+    </div>
+
+    <p><strong>In your notes (your lesson task):</strong> Write a short table with all three cases (<code>h1-close</code>, <code>h1-reuse</code>, <code>h2-reuse</code>) recording: requested protocol, observed <code>negotiated_protocol</code>, and distinct <code>connection_id</code> count. Pick one real <code>total_ms</code> row and write what is included inside it (and what it cannot isolate). Then record one real <code>curl</code> line and compute <code>tls - connect</code> and <code>first_byte - tls</code> in milliseconds.</p>
+  </section>
+
+  <section>
+    <h2>05 &nbsp; Finish, Clean Up &amp; Troubleshooting</h2>
+    <p>Save your notes, then switch to <strong>Tab 1 (Server)</strong> and press <strong>Ctrl+C</strong> to stop <code>--serve</code> mode. Wait for your shell prompt to return.</p>
+    <p>Nothing else needs cleanup: the automatic probe stopped its own temporary server, no Docker container or database was started, and your operating system's certificate trust store was never changed.</p>
+
+    <h3>Quick Troubleshooting</h3>
+    <ul>
+      <li><strong>Port <code>5443</code> already in use:</strong> Another process is listening on <code>5443</code>. On Windows PowerShell check with <code>Get-NetTCPConnection -State Listen -LocalPort 5443</code> (or on Linux/macOS <code>lsof -i :5443</code>) and stop only the process you recognize before retrying Step 3.1.</li>
+      <li><strong><code>dotnet: command not found</code> or wrong SDK version:</strong> Install the .NET 10 SDK and open a fresh terminal so your updated <code>PATH</code> loads.</li>
+      <li><strong><code>src/Tadka.NetworkingLab</code> project not found:</strong> You are not in the repository root folder. Run <code>pwd</code> (or <code>Get-Location</code>) and <code>cd</code> into <code>tadka-system-design-masterclass</code>.</li>
+      <li><strong>PowerShell complains about <code>curl</code> flags:</strong> Make sure you typed <code>curl.exe</code> (not <code>curl</code>) on Windows PowerShell.</li>
+      <li><strong><code>connect</code> in <code>curl</code> shows ~200 ms on loopback:</strong> Make sure the URL uses <code>127.0.0.1</code>, not <code>localhost</code>.</li>
+    </ul>
+    <p><a href="docs/lessons/lesson-05-contract.md">Read the full language-neutral lesson contract</a></p>
+  </section>
+</main>
+<script>
+  for (const pre of document.querySelectorAll('pre')) {
+    const prev = pre.previousElementSibling;
+    const btn = document.createElement('button');
+    btn.className = 'copy-btn';
+    btn.type = 'button';
+    btn.textContent = 'Copy';
+    btn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent);
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(pre);
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        btn.textContent = 'Selected · Ctrl+C';
+      }
+    };
+    if (prev && prev.classList.contains('cmd-bar')) {
+      prev.appendChild(btn);
+    } else if (!pre.closest('.callout')) {
+      const bar = document.createElement('div');
+      bar.className = 'cmd-bar';
+      bar.appendChild(btn);
+      pre.before(bar);
+    }
+  }
+</script>
+</body>
+</html>
