@@ -429,6 +429,70 @@ docker compose ps</code></pre>
     </ul>
     <p><a href="docs/lessons/lesson-01-contract.md">Read the full language-neutral lesson contract</a></p>
   </section>
+
+  <section class="evolve">
+    <h2>06 &nbsp; Lesson 02 · Video 1 Demo: Seeing the Gap Between Median, p95, and p99</h2>
+    <p><strong>What this short demo proves:</strong> Even when an API's <strong>median (<code>p50</code>)</strong> looks super fast (~23 ms) and failure rate is <code>0%</code>, a burst of traffic on a freshly started API can force the slow tail (<strong><code>p95</code></strong> and <strong><code>p99</code></strong>) into seconds. If you only looked at the median, you would miss it completely.</p>
+    <p>This demo reuses the <code>lesson-01-baseline</code> branch with only <strong>two tabs</strong> (<strong>Tab 1: Client</strong> and <strong>Tab 2: API</strong>), both in the <code>tadka-system-design-masterclass</code> repository root folder.</p>
+
+    <div class="callout warn">
+      <strong>Critical rule for this demo:</strong> Start the API fresh with <code>HOLD_MS=20</code>, wait for port <code>5080</code>, and go <strong>straight to k6</strong>. Do <strong>not</strong> send a health check or warm-up order first! We want to capture the real cold-start queue while the empty pool opens its connections. If your <code>avg</code> and <code>med</code> come out almost identical, the API was already warm: press <code>Ctrl+C</code> in Tab 2, restart the API, and run k6 again.
+    </div>
+
+    <h3>Step 6.1 &nbsp; <span class="tab-badge">Tab 1: Client</span> Check branch and start PostgreSQL</h3>
+    <p>Open your first terminal in the <code>tadka-system-design-masterclass</code> repository root folder.</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>$PSVersionTable.PSVersion
+git switch lesson-01-baseline
+git branch --show-current</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>git switch lesson-01-baseline
+git branch --show-current</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>docker compose up -d --wait
+if ($LASTEXITCODE -ne 0) { docker compose logs --tail 30; throw 'Check container startup before continuing.' }
+docker compose ps</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>docker compose up -d --wait || { docker compose logs --tail 30; exit 1; }
+docker compose ps</code></pre>
+
+    <h3>Step 6.2 &nbsp; <span class="tab-badge">Tab 2: API</span> Start a fresh Order API (20 ms hold)</h3>
+    <p>Open a <strong>second terminal tab</strong>, <strong>switch into the <code>tadka-system-design-masterclass</code> folder</strong> (<code>cd path/to/tadka-system-design-masterclass</code>), and start the API with <code>HOLD_MS=20</code>. Wait for <code>hold_ms=20</code> and <code>Now listening on: http://localhost:5080</code>, then do not send any warm-up requests.</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>$env:HOLD_MS = '20'
+dotnet run -c Release --project src/Tadka.OrderApi --launch-profile demo</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>export HOLD_MS=20
+dotnet run -c Release --project src/Tadka.OrderApi --launch-profile demo</code></pre>
+
+    <h3>Step 6.3 &nbsp; <span class="tab-badge">Tab 1: Client</span> Run k6 with p95 and p99 enabled</h3>
+    <p>Switch back to <strong>Tab 1 (Client)</strong> (in the repo root). By default, <code>order-spike.js</code> only prints <code>min</code>, <code>avg</code>, <code>med</code>, and <code>max</code>. Here we pass <code>--summary-trend-stats="avg,med,p(95),p(99),max"</code> so k6 calculates and prints <strong><code>p(95)</code></strong> and <strong><code>p(99)</code></strong> directly in the summary. We send 100 orders/sec for 10 seconds (~1,000 orders).</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>k6 run --summary-trend-stats="avg,med,p(95),p(99),max" -e RATE=100 -e DURATION=10s .\load-tests\order-spike.js</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>k6 run --summary-trend-stats="avg,med,p(95),p(99),max" -e RATE=100 -e DURATION=10s load-tests/order-spike.js</code></pre>
+
+    <div class="callout">
+      <strong>What to look at on the <code>http_req_duration</code> line:</strong>
+      <ul>
+        <li><strong><code>med</code> (p50 / median):</strong> Usually around ~23 ms! If you stopped reading here, you would think every customer got an instant response.</li>
+        <li><strong><code>avg</code> (average):</strong> Pulled much higher (often hundreds of milliseconds) by the slow initial burst.</li>
+        <li><strong><code>p(95)</code> and <code>p(99)</code> (tail latency):</strong> Jump into seconds! Because the API was freshly started, early requests queued while the empty pool opened its connections and warmed up. The median completely hid that wait; <code>p(95)</code> and <code>p(99)</code> exposed it immediately.</li>
+        <li><strong><code>http_req_failed</code>:</strong> Should be <code>0.00%</code>. Always check failure rate separately from latency so fast errors never look like fast successes.</li>
+      </ul>
+    </div>
+
+    <h3>Step 6.4 &nbsp; <span class="tab-badge">Tab 2: API</span> Clean up</h3>
+    <p>Save your readings, press <strong>Ctrl+C</strong> in <strong>Tab 2 (API)</strong> to stop the API, then clear <code>HOLD_MS</code>, remove the disposable container, and confirm nothing is left running.</p>
+    <div class="cmd-bar"><span class="shell-label">Windows · PowerShell 7</span></div>
+    <pre><code>Remove-Item Env:HOLD_MS -ErrorAction SilentlyContinue
+docker compose down
+docker compose ps</code></pre>
+    <div class="cmd-bar"><span class="shell-label">Linux / macOS · Bash</span></div>
+    <pre><code>unset HOLD_MS
+docker compose down
+docker compose ps</code></pre>
+  </section>
 </main>
 <script>
   for (const pre of document.querySelectorAll('pre')) {
