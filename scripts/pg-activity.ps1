@@ -8,6 +8,8 @@ SELECT now()::time(0) AS at,
 FROM pg_stat_activity
 WHERE datname = 'tadka' AND backend_type = 'client backend' AND pid <> pg_backend_pid();
 "@
+Write-Host "Time     | Active | Idle"
+Write-Host "---------+--------+-----"
 while ($true) {
     docker exec tadka-mc-postgres psql -U tadka -d tadka -t -A -F ' | ' -c $query
     Start-Sleep -Seconds 1

@@ -7,6 +7,8 @@ QUERY="SELECT now()::time(0) AS at,
        count(*) FILTER (WHERE state = 'idle')   AS idle
 FROM pg_stat_activity
 WHERE datname = 'tadka' AND backend_type = 'client backend' AND pid <> pg_backend_pid();"
+echo "Time     | Active | Idle"
+echo "---------+--------+-----"
 while true; do
   docker exec tadka-mc-postgres psql -U tadka -d tadka -t -A -F ' | ' -c "$QUERY"
   sleep 1
